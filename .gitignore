@@ -1,0 +1,19 @@
+# 数据集（1GB+，从官网自行下载）
+cub-200-2011/
+
+# Python 虚拟环境
+.venv/
+
+# 模型权重 checkpoint（上百MB）
+checkpoints/
+
+# TensorBoard 日志
+runs/
+
+# Python 字节码缓存
+__pycache__/
+*.pyc
+
+# PyCharm 个人配置（保留 misc.xml / CUB.iml 等项目设置）
+.idea/workspace.xml
+.idea/inspectionProfiles/
