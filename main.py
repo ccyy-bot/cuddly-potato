@@ -44,6 +44,17 @@ os.makedirs(CHECKPOINT_DIR, exist_ok=True)
 USE_AMP = True
 SCALER = None
 
+# ============================================================
+# 模型专属配置（针对性调参）
+# ============================================================
+MODEL_CONFIGS = {
+    "MLP":       {"lr": 0.003, "weight_decay": 0,     "epochs": 100, "label_smoothing": 0.05, "cutmix_prob": 0.3},
+    "LeNet":     {"lr": 0.001, "weight_decay": 1e-4,  "epochs": 80,  "label_smoothing": 0.10, "cutmix_prob": 0.5},
+    "AlexNet":   {"lr": 0.0001, "weight_decay": 5e-5, "epochs": 120, "label_smoothing": 0.05, "cutmix_prob": 0.7},
+    "GoogLeNet": {"lr": 0.001, "weight_decay": 1e-4,  "epochs": 80,  "label_smoothing": 0.10, "cutmix_prob": 0.7},
+    "ResNet":    {"lr": 0.0005, "weight_decay": 1e-4, "epochs": 100, "label_smoothing": 0.05, "cutmix_prob": 0.7},
+}
+
 
 # ============================================================
 # 数据集加载
@@ -472,7 +483,9 @@ class CosineWarmupScheduler(lr_scheduler._LRScheduler):
 # ============================================================
 # 训练与评估函数
 # ============================================================
-def train_one_epoch(model, dataloader, criterion, optimizer, scheduler, epoch, writer, model_name, use_cutmix=True, scaler=None):
+def train_one_epoch(model, dataloader, criterion, optimizer, scheduler, epoch, writer, model_name, use_cutmix=True, scaler=None, cutmix_prob=None):
+    if cutmix_prob is None:
+        cutmix_prob = CUTMIX_PROB
     model.train()
     running_loss = 0.0
     running_corrects = 0
@@ -486,7 +499,7 @@ def train_one_epoch(model, dataloader, criterion, optimizer, scheduler, epoch, w
         # 混合精度训练
         if scaler is not None:
             with torch.amp.autocast('cuda'):
-                if use_cutmix and np.random.random() < CUTMIX_PROB:
+                if use_cutmix and np.random.random() < cutmix_prob:
                     inputs, labels_a, labels_b, lam = cutmix_data(inputs, labels, CUTMIX_BETA)
                     if isinstance(model, GoogLeNet):
                         outputs, aux1, aux2 = model(inputs)
@@ -509,7 +522,7 @@ def train_one_epoch(model, dataloader, criterion, optimizer, scheduler, epoch, w
             scaler.update()
         else:
             # 普通训练（无混合精度）
-            if use_cutmix and np.random.random() < CUTMIX_PROB:
+            if use_cutmix and np.random.random() < cutmix_prob:
                 inputs, labels_a, labels_b, lam = cutmix_data(inputs, labels, CUTMIX_BETA)
                 if isinstance(model, GoogLeNet):
                     outputs, aux1, aux2 = model(inputs)
@@ -732,13 +745,20 @@ def get_input_size(name):
 # 训练完整流程
 # ============================================================
 def train_model(model_name, train_loader, val_loader, test_loader, writer, start_epoch=0):
+    cfg = MODEL_CONFIGS.get(model_name, {})
+    model_lr = cfg.get("lr", LEARNING_RATE)
+    model_wd = cfg.get("weight_decay", WEIGHT_DECAY)
+    model_epochs = cfg.get("epochs", NUM_EPOCHS)
+    model_ls = cfg.get("label_smoothing", LABEL_SMOOTHING)
+    model_cutmix_prob = cfg.get("cutmix_prob", CUTMIX_PROB)
+    
     input_size = get_input_size(model_name)
     use_cutmix = (input_size >= 64)
 
     model = create_model(model_name).to(DEVICE)
-    criterion = LabelSmoothingCrossEntropy(smoothing=LABEL_SMOOTHING).to(DEVICE)
-    optimizer = optim.AdamW(model.parameters(), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY)
-    scheduler = CosineWarmupScheduler(optimizer, WARMUP_EPOCHS, NUM_EPOCHS)
+    criterion = LabelSmoothingCrossEntropy(smoothing=model_ls).to(DEVICE)
+    optimizer = optim.AdamW(model.parameters(), lr=model_lr, weight_decay=model_wd)
+    scheduler = CosineWarmupScheduler(optimizer, WARMUP_EPOCHS, model_epochs)
     
     # 初始化混合精度训练的GradScaler
     scaler = torch.amp.GradScaler('cuda') if USE_AMP and DEVICE.type == "cuda" else None
@@ -746,6 +766,7 @@ def train_model(model_name, train_loader, val_loader, test_loader, writer, start
     print(f"\n{'='*60}")
     print(f"[TRAINING] {model_name}  |  Input Size: {input_size}  |  CutMix: {use_cutmix}")
     print(f"[TRAINING] Train: {len(train_loader.dataset)}, Val: {len(val_loader.dataset)}")
+    print(f"[TRAINING] lr={model_lr}  wd={model_wd}  epochs={model_epochs}  label_smoothing={model_ls}  cutmix_prob={model_cutmix_prob}")
     print(f"[TRAINING] Mixed Precision: {'Enabled' if scaler else 'Disabled'}")
     print(f"{'='*60}")
 
@@ -769,13 +790,13 @@ def train_model(model_name, train_loader, val_loader, test_loader, writer, start
     best_model_wts = copy.deepcopy(model.state_dict())
 
     # 如果已经训练完成，跳过训练直接测试
-    if start_epoch >= NUM_EPOCHS:
+    if start_epoch >= model_epochs:
         print(f"  [SKIP] {model_name} 已完成训练，直接测试...")
     else:
-        for epoch in range(start_epoch, NUM_EPOCHS):
+        for epoch in range(start_epoch, model_epochs):
             t_start = time.time()
             train_loss, train_acc = train_one_epoch(
-                model, train_loader, criterion, optimizer, scheduler, epoch, writer, model_name, use_cutmix, scaler
+                model, train_loader, criterion, optimizer, scheduler, epoch, writer, model_name, use_cutmix, scaler, model_cutmix_prob
             )
             val_loss, val_acc = validate(model, val_loader, criterion, epoch, writer, model_name)
             t_end = time.time()
@@ -793,7 +814,7 @@ def train_model(model_name, train_loader, val_loader, test_loader, writer, start
             if (epoch + 1) % checkpoint_interval == 0:
                 save_checkpoint(model, optimizer, scheduler, epoch, best_acc, model_name)
 
-            print(f"  Epoch [{epoch+1:3d}/{NUM_EPOCHS}]  "
+            print(f"  Epoch [{epoch+1:3d}/{model_epochs}]  "
                   f"Train Loss: {train_loss:.4f}  Train Acc: {train_acc:.4f}  "
                   f"Val Loss: {val_loss:.4f}  Val Acc: {val_acc:.4f}  "
                   f"Time: {t_end-t_start:.1f}s  |  {'*' if val_acc >= best_acc else ' '}")
@@ -808,7 +829,7 @@ def train_model(model_name, train_loader, val_loader, test_loader, writer, start
 
     if writer:
         writer.add_hparams(
-            {"model": model_name, "batch_size": BATCH_SIZE, "lr": LEARNING_RATE},
+            {"model": model_name, "batch_size": BATCH_SIZE, "lr": model_lr},
             {"hparam/val_acc": best_acc, "hparam/test_acc": test_acc},
         )
 
