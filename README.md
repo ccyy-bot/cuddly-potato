@@ -63,7 +63,7 @@ pip install torch torchvision torchaudio --index-url https://download.pytorch.or
 ## 快速开始
 
 ```bash
-python caoyuan2300130842.py
+python main.py
 ```
 
 训练日志写入 `runs/`，使用 TensorBoard 查看：
@@ -78,7 +78,7 @@ tensorboard --logdir=runs
 
 ```
 CUB/
-├── caoyuan2300130842.py    # 主代码文件
+├── main.py                  # 主代码文件
 ├── checkpoints/             # 模型断点文件
 ├── runs/                    # TensorBoard 训练日志
 ├── cub-200-2011/            # 数据集（需自行下载）
@@ -87,7 +87,7 @@ CUB/
 
 ## 主要参数
 
-可在 `caoyuan2300130842.py` 顶部全局配置中调整：
+可在 `main.py` 顶部全局配置中调整：
 
 | 参数 | 默认值 | 说明 |
 |------|--------|------|
