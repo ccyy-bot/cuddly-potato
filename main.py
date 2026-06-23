@@ -48,8 +48,8 @@ SCALER = None
 # 模型专属配置（针对性调参）
 # ============================================================
 MODEL_CONFIGS = {
-    "MLP":       {"lr": 0.003, "weight_decay": 0,     "epochs": 100, "label_smoothing": 0.05, "cutmix_prob": 0.3},
-    "LeNet":     {"lr": 0.001, "weight_decay": 1e-4,  "epochs": 80,  "label_smoothing": 0.10, "cutmix_prob": 0.5},
+    "MLP":       {"lr": 0.001, "weight_decay": 5e-5, "epochs": 120, "label_smoothing": 0.05, "cutmix_prob": 0.3},
+    "LeNet":     {"lr": 0.002, "weight_decay": 1e-4,  "epochs": 120, "label_smoothing": 0.10, "cutmix_prob": 0.5},
     "AlexNet":   {"lr": 0.0001, "weight_decay": 5e-5, "epochs": 120, "label_smoothing": 0.05, "cutmix_prob": 0.7},
     "GoogLeNet": {"lr": 0.001, "weight_decay": 1e-4,  "epochs": 80,  "label_smoothing": 0.10, "cutmix_prob": 0.7},
     "ResNet":    {"lr": 0.0005, "weight_decay": 1e-4, "epochs": 100, "label_smoothing": 0.05, "cutmix_prob": 0.7},
@@ -625,46 +625,7 @@ def test_model(model, dataloader, criterion):
 
 
 # ============================================================
-# 创新5: 模型集成预测
-# ============================================================
-@torch.no_grad()
-def ensemble_predict(models, dataloader, criterion):
-    for model in models:
-        model.eval()
-
-    running_loss = 0.0
-    running_corrects = 0
-    total_samples = 0
-    all_preds = []
-    all_labels = []
-
-    for inputs, labels in dataloader:
-        inputs, labels = inputs.to(DEVICE), labels.to(DEVICE)
-        ensemble_outputs = torch.zeros(inputs.size(0), NUM_CLASSES, device=DEVICE)
-
-        for model in models:
-            outputs = model(inputs)
-            if isinstance(outputs, tuple):
-                outputs = outputs[0]
-            ensemble_outputs += F.softmax(outputs, dim=1)
-
-        ensemble_outputs /= len(models)
-        loss = criterion(torch.log(ensemble_outputs + 1e-8), labels)
-
-        _, preds = torch.max(ensemble_outputs, 1)
-        running_loss += loss.item() * inputs.size(0)
-        running_corrects += torch.sum(preds == labels).item()
-        total_samples += inputs.size(0)
-        all_preds.extend(preds.cpu().numpy())
-        all_labels.extend(labels.cpu().numpy())
-
-    ensemble_loss = running_loss / total_samples
-    ensemble_acc = running_corrects / total_samples
-    return ensemble_loss, ensemble_acc, all_preds, all_labels
-
-
-# ============================================================
-# 创新6: Checkpoint 保存与加载（断点续训）
+# 创新5: Checkpoint 保存与加载（断点续训）
 # ============================================================
 def save_checkpoint(model, optimizer, scheduler, epoch, best_acc, model_name, is_final=False):
     """保存模型检查点"""
@@ -700,7 +661,7 @@ def load_checkpoint(model_name, optimizer=None, scheduler=None):
 
 
 # ============================================================
-# 创新7: Confusion Matrix 计算 (用于TensorBoard)
+# 创新6: Confusion Matrix 计算 (用于TensorBoard)
 # ============================================================
 def compute_class_accuracy(all_preds, all_labels, num_classes=NUM_CLASSES):
     class_correct = np.zeros(num_classes)
@@ -843,7 +804,7 @@ def main():
     print("=" * 70)
     print("  CUB-200-2011 鸟类细粒度图像分类")
     print("  模型: MLP | LeNet | AlexNet | GoogLeNet | ResNet")
-    print("  创新点: CutMix增强 | SE注意力 | Label Smoothing | CosineWarmup | 集成学习")
+    print("  创新点: CutMix增强 | SE注意力 | Label Smoothing | CosineWarmup")
     print("  优化: 混合精度训练 | Checkpoint断点续训 | 数据加载优化")
     print("=" * 70)
 
@@ -913,13 +874,6 @@ def main():
     print("=" * 70)
     for model_name, (val_acc, test_acc) in results.items():
         print(f"  {model_name:>12s}  |  Val Acc: {val_acc:.4f}  |  Test Acc: {test_acc:.4f}")
-
-    print("\n[ENSEMBLE] 模型集成预测 (除MLP和LeNet外的模型)...")
-    ensemble_models = trained_models[2:]  # 排除 MLP(64x64) 和 LeNet(32x32)，只用224x224的模型
-    ensemble_criterion = LabelSmoothingCrossEntropy(smoothing=0.0).to(DEVICE)
-    ensemble_loss, ensemble_acc, _, _ = ensemble_predict(ensemble_models, test_loaders[224], ensemble_criterion)
-    print(f"  Ensemble Test Acc: {ensemble_acc:.4f}  Loss: {ensemble_loss:.4f}")
-    results["Ensemble"] = (0.0, ensemble_acc)
 
     print("\n" + "=" * 70)
     print("  最终排名 (按Test Acc)")
