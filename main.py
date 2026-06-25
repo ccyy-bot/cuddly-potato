@@ -51,7 +51,7 @@ MODEL_CONFIGS = {
     "MLP":       {"lr": 0.001, "weight_decay": 5e-5, "epochs": 120, "label_smoothing": 0.05, "cutmix_prob": 0.3},
     "LeNet":     {"lr": 0.002, "weight_decay": 1e-4,  "epochs": 120, "label_smoothing": 0.10, "cutmix_prob": 0.5},
     "AlexNet":   {"lr": 0.0001, "weight_decay": 5e-5, "epochs": 120, "label_smoothing": 0.05, "cutmix_prob": 0.7},
-    "GoogLeNet": {"lr": 0.001, "weight_decay": 1e-4,  "epochs": 80,  "label_smoothing": 0.10, "cutmix_prob": 0.7},
+    "Goog LeNet": {"lr": 0.001, "weight_decay": 1e-4,  "epochs": 80,  "label_smoothing": 0.10, "cutmix_prob": 0.7},
     "ResNet":    {"lr": 0.0005, "weight_decay": 1e-4, "epochs": 100, "label_smoothing": 0.05, "cutmix_prob": 0.7},
 }
 
